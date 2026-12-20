@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalkToContent</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Inter", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
+      background: #131314;
+      color: #e3e3e3;
+      overflow: hidden;
+      user-select: none;
+    }
+    .drag-region { -webkit-app-region: drag; }
+    .no-drag { -webkit-app-region: no-drag; }
+    .selectable { user-select: text; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2e2f31; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #44474a; }
+
+    .prose-msg { font-size: 15px; line-height: 1.7; color: #e3e3e3; }
+    .prose-msg p { margin-bottom: 0.85rem; }
+    .prose-msg p:last-child { margin-bottom: 0; }
+    .prose-msg h1, .prose-msg h2, .prose-msg h3 {
+      font-weight: 600; color: #ffffff; margin: 1.15rem 0 0.5rem;
+    }
+    .prose-msg h1 { font-size: 1.25rem; }
+    .prose-msg h2 { font-size: 1.1rem; }
+    .prose-msg h3 { font-size: 1rem; }
+    .prose-msg ul, .prose-msg ol { margin: 0.45rem 0 0.9rem 1.35rem; }
+    .prose-msg ul { list-style: disc; }
+    .prose-msg ol { list-style: decimal; }
+    .prose-msg li { margin-bottom: 0.35rem; }
+    .prose-msg strong { color: #ffffff; font-weight: 600; }
+    .prose-msg code {
+      background: #232426; padding: 0.12rem 0.4rem;
+      border-radius: 0.35rem; font-size: 0.86em; color: #c4b5fd;
+    }
+    .prose-msg pre {
+      background: #0d0d0e; border: 1px solid #2a2b2d;
+      padding: 0.95rem 1.1rem; border-radius: 0.75rem;
+      overflow-x: auto; margin: 0.85rem 0;
+    }
+    .prose-msg pre code { background: transparent; padding: 0; color: #e5e7eb; }
+    .prose-msg table {
+      width: 100%; border-collapse: collapse; margin: 0.85rem 0; font-size: 0.9em;
+    }
+    .prose-msg th, .prose-msg td {
+      border: 1px solid #2e2f31; padding: 0.5rem 0.75rem; text-align: left;
+    }
+    .prose-msg th { background: #1e1f20; color: #fff; }
+    .prose-msg blockquote {
+      border-left: 3px solid #6366f1; padding-left: 0.9rem; color: #a1a1aa; margin: 0.75rem 0;
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col bg-[#131314] text-[#e3e3e3]">
+
+  <!-- Frameless Custom Title Bar -->
+  <header class="drag-region h-10 flex items-center justify-between px-3 bg-[#131314] border-b border-white/[0.06] shrink-0">
+    <div class="flex items-center gap-2 no-drag">
+      <button onclick="toggleSidebar()" title="Toggle sidebar"
+        class="w-8 h-7 flex items-center justify-center rounded-lg hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-100 transition">
+        <i data-lucide="panel-left" class="w-4 h-4"></i>
+      </button>
+      <button onclick="openSettings()" title="Model & settings"
+        class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-white/[0.06] text-xs font-medium text-zinc-200 transition">
+        <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+        <span>TalkToContent</span>
+        <span id="headerModelLabel" class="text-[11px] text-zinc-400 font-normal">gpt-oss-120b</span>
+        <i data-lucide="chevron-down" class="w-3 h-3 text-zinc-500"></i>
+      </button>
+    </div>
+
+    <div class="flex items-center gap-3 no-drag">
+      <div class="flex items-center gap-1.5 text-[11px] text-zinc-400">
+        <span id="statusDot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="statusText">Starting...</span>
+      </div>
+      <div class="flex items-center">
+        <button onclick="desktopAPI.minimize()" class="w-9 h-7 flex items-center justify-center hover:bg-white/[0.08] text-zinc-400 hover:text-white rounded transition">
+          <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+        </button>
+        <button onclick="desktopAPI.maximize()" class="w-9 h-7 flex items-center justify-center hover:bg-white/[0.08] text-zinc-400 hover:text-white rounded transition">
+          <i data-lucide="square" class="w-3 h-3"></i>
+        </button>
+        <button onclick="desktopAPI.close()" class="w-9 h-7 flex items-center justify-center hover:bg-red-500/90 text-zinc-400 hover:text-white rounded transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Workspace -->
+  <div class="flex flex-1 min-h-0 relative">
+
+    <!-- Collapsible Chat History Sidebar -->
+    <aside id="sidebar" class="w-64 bg-[#18181a] border-r border-white/[0.06] flex flex-col shrink-0 transition-all duration-200">
+      <div class="p-3">
+        <button onclick="createNewChat()"
+          class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-sm font-medium text-zinc-100 transition">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="square-pen" class="w-4 h-4 text-zinc-300"></i>
+            New chat
+          </span>
+          <span class="text-[10px] text-zinc-500">Ctrl+N</span>
+        </button>
+      </div>
+
+      <div class="px-4 pt-1 pb-2 text-[11px] font-medium text-zinc-500 uppercase tracking-wider">Recent</div>
+      <div id="chatList" class="flex-1 overflow-y-auto px-2 space-y-0.5"></div>
+
+      <div class="p-2.5 border-t border-white/[0.06]">
+        <button onclick="openSettings()"
+          class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-sm text-zinc-300 transition">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="settings" class="w-4 h-4 text-zinc-400"></i>
+            <span>Settings</span>
+          </span>
+          <span id="keyAlertDot" class="hidden w-2 h-2 rounded-full bg-amber-400" title="Add Groq API Key"></span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Chat Canvas -->
+    <main class="flex-1 flex flex-col min-w-0 bg-[#131314] relative">
+      <div id="chatScroll" class="selectable flex-1 overflow-y-auto px-6 py-6">
+        <div id="messagesContainer" class="max-w-3xl mx-auto space-y-6"></div>
+      </div>
+
+      <!-- Floating Composer -->
+      <div class="px-6 pb-5 pt-2 shrink-0">
+        <div class="max-w-3xl mx-auto">
+          <div id="sourcesBar" class="hidden flex flex-wrap items-center gap-1.5 mb-2.5 px-1"></div>
+
+          <div id="ingestStatus" class="hidden mb-2.5 px-3 py-2 rounded-xl bg-[#1e1f22] border border-white/[0.08] text-xs text-zinc-300">
+            <div class="flex items-center justify-between mb-1.5">
+              <span id="ingestStatusText" class="truncate">Processing...</span>
+              <span id="ingestPct" class="text-zinc-400 ml-2 shrink-0"></span>
+            </div>
+            <div class="h-1 w-full bg-zinc-800 rounded-full overflow-hidden">
+              <div id="ingestBar" class="h-full bg-indigo-500 transition-all duration-200" style="width: 15%"></div>
+            </div>
+          </div>
+
+          <div id="ytBar" class="hidden mb-2.5 flex items-center gap-2 bg-[#1e1f22] border border-white/[0.1] rounded-2xl px-3 py-2">
+            <i data-lucide="youtube" class="w-4 h-4 text-red-400 shrink-0"></i>
+            <input id="ytUrlInput" type="text" placeholder="Paste YouTube video or playlist URL..."
+              class="flex-1 bg-transparent text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none" />
+            <button onclick="submitYouTube()"
+              class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white transition">
+              Index
+            </button>
+            <button onclick="toggleYtBar(false)" class="p-1 text-zinc-400 hover:text-zinc-200">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+
+          <div class="relative bg-[#1e1f22] border border-white/[0.09] focus-within:border-white/[0.2] rounded-3xl px-3 py-2.5 shadow-xl transition">
+            <div id="attachMenu" class="hidden absolute bottom-16 left-2 w-60 bg-[#232428] border border-white/[0.1] rounded-2xl p-1.5 shadow-2xl z-30">
+              <button onclick="triggerFileUpload()"
+                class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/[0.08] text-left transition">
+                <i data-lucide="file-up" class="w-4 h-4 text-indigo-400"></i>
+                <div>
+                  <div class="text-xs font-medium text-zinc-100">Upload documents</div>
+                  <div class="text-[10px] text-zinc-400">PDF, DOCX, PPTX, XLSX, TXT, MD, ZIP</div>
+                </div>
+              </button>
+              <button onclick="toggleYtBar(true)"
+                class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/[0.08] text-left transition">
+                <i data-lucide="youtube" class="w-4 h-4 text-red-400"></i>
+                <div>
+                  <div class="text-xs font-medium text-zinc-100">Add YouTube playlist</div>
+                  <div class="text-[10px] text-zinc-400">English & Hindi videos supported</div>
+                </div>
+              </button>
+            </div>
+
+            <input id="fileInput" type="file" multiple class="hidden"
+              accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.json,.zip,.html,.py,.js,.ts,.log" />
+
+            <div class="flex items-end gap-2">
+              <button id="attachBtn" onclick="toggleAttachMenu()" title="Attach documents or YouTube link"
+                class="w-9 h-9 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white transition shrink-0">
+                <i data-lucide="plus" class="w-5 h-5"></i>
+              </button>
+
+              <textarea id="promptInput" rows="1" placeholder="Ask anything or drop files here..."
+                class="flex-1 bg-transparent text-[15px] text-zinc-100 placeholder-zinc-500 py-1.5 px-1 resize-none focus:outline-none max-h-40 leading-relaxed"></textarea>
+
+              <button id="sendBtn" onclick="sendPrompt()"
+                class="w-9 h-9 rounded-full bg-white text-black hover:bg-zinc-200 disabled:bg-zinc-700 disabled:text-zinc-500 flex items-center justify-center transition shrink-0">
+                <i data-lucide="arrow-up" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <p class="text-center text-[11px] text-zinc-500 mt-2">
+            Local Multilingual ONNX RAG &bull; Drag & drop PDF, DOCX, TXT, MD, or ZIP anywhere
+          </p>
+        </div>
+      </div>
+
+      <!-- Full-Window Drag & Drop Overlay -->
+      <div id="dropOverlay" class="hidden absolute inset-0 bg-[#131314]/85 backdrop-blur-sm z-40 flex items-center justify-center p-8">
+        <div class="border-2 border-dashed border-indigo-400/70 rounded-3xl px-14 py-12 text-center bg-[#1c1d21]/90">
+          <i data-lucide="upload-cloud" class="w-10 h-10 text-indigo-400 mx-auto mb-3"></i>
+          <div class="text-base font-semibold text-white">Drop files to index into this chat</div>
+          <div class="text-xs text-zinc-400 mt-1">PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, Code, or ZIP</div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-[#1c1d20] border border-white/[0.1] rounded-2xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
+        <div class="flex items-center gap-2">
+          <i data-lucide="settings" class="w-4 h-4 text-indigo-400"></i>
+          <h2 class="text-sm font-semibold text-white">Settings</h2>
+        </div>
+        <button onclick="closeSettings()" class="p-1 rounded-lg hover:bg-white/[0.08] text-zinc-400 hover:text-white">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 text-sm">
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs font-medium text-zinc-300">Groq API Key</label>
+            <button data-external-url="https://console.groq.com/keys"
+              class="text-[11px] text-indigo-400 hover:underline">Get free key</button>
+          </div>
+          <div class="relative">
+            <input id="settingsApiKey" type="password" placeholder="gsk_..."
+              class="w-full bg-[#131314] border border-white/[0.1] focus:border-indigo-500 rounded-xl px-3.5 py-2.5 pr-10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none" />
+            <button onclick="toggleKeyVisibility()" class="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-200">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p id="envKeyHint" class="hidden text-[11px] text-emerald-400 mt-1">Detected fallback key from .env file.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-zinc-300 mb-1.5">LLM Model</label>
+          <select id="settingsModel"
+            class="w-full bg-[#131314] border border-white/[0.1] focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none">
+            <option value="openai/gpt-oss-120b">GPT-OSS 120B (Best Quality)</option>
+            <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile (Fast & Strong)</option>
+            <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant (Ultra Fast)</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-zinc-300 mb-1.5">Response Style</label>
+            <select id="settingsStyle"
+              class="w-full bg-[#131314] border border-white/[0.1] focus:border-indigo-500 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none">
+              <option value="concise">Concise</option>
+              <option value="balanced">Balanced</option>
+              <option value="detailed">Detailed</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-zinc-300 mb-1.5">
+              Context Chunks: <span id="topKVal" class="text-indigo-400">5</span>
+            </label>
+            <input id="settingsTopK" type="range" min="3" max="10" value="5"
+              oninput="document.getElementById('topKVal').textContent = this.value"
+              class="w-full accent-indigo-500 mt-2" />
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-white/[0.08] flex items-center justify-between">
+          <div>
+            <div class="text-xs font-medium text-zinc-300">Storage</div>
+            <div class="text-[11px] text-zinc-500">Delete all chats & indexed documents</div>
+          </div>
+          <button onclick="clearAllHistory()"
+            class="px-3 py-1.5 rounded-lg border border-red-500/40 hover:bg-red-500/15 text-xs text-red-400 transition">
+            Clear all
+          </button>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-[#16171a] border-t border-white/[0.06] flex justify-end gap-2">
+        <button onclick="closeSettings()" class="px-4 py-2 rounded-xl text-xs text-zinc-400 hover:text-zinc-200">Cancel</button>
+        <button onclick="saveSettings()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white transition">
+          Save changes
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API = "http://127.0.0.1:8765";
+    let currentChatId = null;
+    let chats = [];
+    let isBusy = false;
+    let backendReady = false;
+
+    lucide.createIcons();
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    // Delegated external-link handler (avoids inline quote escaping issues)
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-external-url]");
+      if (btn && btn.dataset.externalUrl) {
+        desktopAPI.openExternal(btn.dataset.externalUrl);
+      }
+    });
+
+    async function initApp() {
+      try {
+        const res = await fetch(`${API}/health`);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        backendReady = true;
+
+        document.getElementById("statusDot").className = data.model_ready
+          ? "w-1.5 h-1.5 rounded-full bg-emerald-400"
+          : "w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse";
+        document.getElementById("statusText").textContent = data.model_ready
+          ? "Ready"
+          : "Warming model...";
+
+        if (!data.model_ready) setTimeout(refreshHealthOnce, 1200);
+        document.getElementById("keyAlertDot").classList.toggle("hidden", data.has_api_key);
+
+        await loadSettingsUI();
+        await loadChatList();
+        if (chats.length > 0) await selectChat(chats[0].id);
+        else await createNewChat();
+      } catch {
+        setTimeout(initApp, 500);
+      }
+    }
+
+    async function refreshHealthOnce() {
+      try {
+        const data = await (await fetch(`${API}/health`)).json();
+        if (data.model_ready) {
+          document.getElementById("statusDot").className = "w-1.5 h-1.5 rounded-full bg-emerald-400";
+          document.getElementById("statusText").textContent = "Ready";
+        } else {
+          setTimeout(refreshHealthOnce, 1200);
+        }
+      } catch {}
+    }
+
+    // ---------- Settings ----------
+    async function loadSettingsUI() {
+      const s = await (await fetch(`${API}/settings`)).json();
+      document.getElementById("settingsApiKey").value = s.groq_api_key || "";
+      document.getElementById("settingsModel").value = s.model || "openai/gpt-oss-120b";
+      document.getElementById("settingsStyle").value = s.style || "balanced";
+      document.getElementById("settingsTopK").value = s.top_k || 5;
+      document.getElementById("topKVal").textContent = s.top_k || 5;
+      document.getElementById("envKeyHint").classList.toggle("hidden", !s.has_env_key);
+      document.getElementById("headerModelLabel").textContent = (s.model || "").split("/").pop();
+    }
+
+    function openSettings() {
+      loadSettingsUI();
+      document.getElementById("settingsModal").classList.remove("hidden");
+      lucide.createIcons();
+    }
+
+    function closeSettings() {
+      document.getElementById("settingsModal").classList.add("hidden");
+    }
+
+    function toggleKeyVisibility() {
+      const inp = document.getElementById("settingsApiKey");
+      inp.type = inp.type === "password" ? "text" : "password";
+    }
+
+    async function saveSettings() {
+      const body = {
+        groq_api_key: document.getElementById("settingsApiKey").value.trim(),
+        model: document.getElementById("settingsModel").value,
+        style: document.getElementById("settingsStyle").value,
+        top_k: parseInt(document.getElementById("settingsTopK").value, 10),
+      };
+      const saved = await (await fetch(`${API}/settings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })).json();
+      document.getElementById("headerModelLabel").textContent = saved.model.split("/").pop();
+      document.getElementById("keyAlertDot").classList.toggle("hidden", !!(saved.groq_api_key || saved.has_env_key));
+      closeSettings();
+    }
+
+    async function clearAllHistory() {
+      if (!confirm("Delete all chat history and indexed documents?")) return;
+      await fetch(`${API}/chats`, { method: "DELETE" });
+      closeSettings();
+      await createNewChat();
+    }
+
+    // ---------- Sidebar & History ----------
+    function toggleSidebar() {
+      document.getElementById("sidebar").classList.toggle("hidden");
+    }
+
+    async function loadChatList() {
+      const data = await (await fetch(`${API}/chats`)).json();
+      chats = data.chats || [];
+      const list = document.getElementById("chatList");
+      list.innerHTML = chats.map((c) => {
+        const active = c.id === currentChatId;
+        return `
+          <div onclick="selectChat('${c.id}')"
+            class="group flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer text-xs transition ${
+              active ? "bg-white/[0.1] text-white font-medium" : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
+            }">
+            <span class="truncate pr-2">${escapeHtml(c.title)}</span>
+            <button onclick="event.stopPropagation(); deleteChat('${c.id}')"
+              class="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/[0.1] text-zinc-400 hover:text-red-400 transition">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `;
+      }).join("");
+      lucide.createIcons();
+    }
+
+    async function createNewChat() {
+      if (!backendReady || isBusy) return;
+      const chat = await (await fetch(`${API}/chats`, { method: "POST" })).json();
+      currentChatId = chat.id;
+      await loadChatList();
+      renderChatView([], []);
+      document.getElementById("promptInput").focus();
+    }
+
+    async function selectChat(chatId) {
+      if (isBusy) return;
+      currentChatId = chatId;
+      const chat = await (await fetch(`${API}/chats/${chatId}`)).json();
+      await loadChatList();
+      renderChatView(chat.messages || [], chat.sources || []);
+    }
+
+    async function deleteChat(chatId) {
+      await fetch(`${API}/chats/${chatId}`, { method: "DELETE" });
+      await loadChatList();
+      if (chatId === currentChatId) {
+        if (chats.length > 0) await selectChat(chats[0].id);
+        else await createNewChat();
+      }
+    }
+
+    // ---------- Chat Rendering ----------
+    function renderSourcesBar(sources) {
+      const bar = document.getElementById("sourcesBar");
+      if (!sources || sources.length === 0) {
+        bar.classList.add("hidden");
+        bar.innerHTML = "";
+        return;
+      }
+      bar.classList.remove("hidden");
+      bar.innerHTML = sources.map((s) => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1e1f22] border border-white/[0.08] text-[11px] text-zinc-300">
+          <i data-lucide="${s.kind === "youtube" ? "youtube" : "file-text"}" class="w-3 h-3 ${s.kind === "youtube" ? "text-red-400" : "text-indigo-400"}"></i>
+          <span class="max-w-[170px] truncate">${escapeHtml(s.name)}</span>
+          <span class="text-zinc-500">${s.chunks}</span>
+        </span>
+      `).join("");
+      lucide.createIcons();
+    }
+
+    function renderChatView(messages, sources) {
+      renderSourcesBar(sources);
+      const container = document.getElementById("messagesContainer");
+      container.innerHTML = "";
+
+      if (messages.length === 0) {
+        container.innerHTML = `
+          <div id="welcomeView" class="pt-16 pb-8 text-center">
+            <h1 class="text-3xl font-semibold tracking-tight bg-gradient-to-r from-white via-zinc-200 to-indigo-300 bg-clip-text text-transparent mb-3">
+              What would you like to explore?
+            </h1>
+            <p class="text-sm text-zinc-400 max-w-md mx-auto mb-8">
+              Upload any PDF, Word, Excel, PowerPoint, Markdown, or YouTube playlist to chat with it locally at full speed.
+            </p>
+            <div class="grid grid-cols-3 gap-3 max-w-xl mx-auto text-left">
+              <button onclick="triggerFileUpload()" class="p-4 rounded-2xl bg-[#1b1c1f] hover:bg-[#232428] border border-white/[0.07] transition">
+                <i data-lucide="file-up" class="w-5 h-5 text-indigo-400 mb-2.5"></i>
+                <div class="text-xs font-medium text-zinc-100">Upload documents</div>
+                <div class="text-[11px] text-zinc-500 mt-0.5">PDF, DOCX, XLSX, ZIP</div>
+              </button>
+              <button onclick="toggleYtBar(true)" class="p-4 rounded-2xl bg-[#1b1c1f] hover:bg-[#232428] border border-white/[0.07] transition">
+                <i data-lucide="youtube" class="w-5 h-5 text-red-400 mb-2.5"></i>
+                <div class="text-xs font-medium text-zinc-100">YouTube playlist</div>
+                <div class="text-[11px] text-zinc-500 mt-0.5">English & Hindi captions</div>
+              </button>
+              <button onclick="openSettings()" class="p-4 rounded-2xl bg-[#1b1c1f] hover:bg-[#232428] border border-white/[0.07] transition">
+                <i data-lucide="key-round" class="w-5 h-5 text-emerald-400 mb-2.5"></i>
+                <div class="text-xs font-medium text-zinc-100">API & Model</div>
+                <div class="text-[11px] text-zinc-500 mt-0.5">Configure Groq key</div>
+              </button>
+            </div>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      for (const m of messages) {
+        appendMessageNode(m.role, m.content, m.sources || []);
+      }
+      scrollToBottom();
+    }
+
+    function appendMessageNode(role, content, sources = []) {
+      const welcome = document.getElementById("welcomeView");
+      if (welcome) welcome.remove();
+
+      const container = document.getElementById("messagesContainer");
+      const wrap = document.createElement("div");
+
+      if (role === "user") {
+        wrap.className = "flex justify-end";
+        wrap.innerHTML = `
+          <div class="max-w-[78%] bg-[#28292d] text-zinc-100 px-4 py-2.5 rounded-3xl rounded-tr-md text-[15px] leading-relaxed whitespace-pre-wrap"></div>
+        `;
+        wrap.firstElementChild.textContent = content;
+      } else {
+        wrap.className = "flex items-start gap-3.5 group";
+        wrap.innerHTML = `
+          <div class="w-7 h-7 rounded-full bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-400 shrink-0 mt-1">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="prose-msg"></div>
+            <div class="sources-slot mt-3 flex flex-wrap gap-1.5 empty:hidden"></div>
+            <div class="mt-2 opacity-0 group-hover:opacity-100 transition flex items-center gap-2">
+              <button class="copy-btn text-[11px] text-zinc-500 hover:text-zinc-200 flex items-center gap-1">
+                <i data-lucide="copy" class="w-3 h-3"></i> Copy
+              </button>
+            </div>
+          </div>
+        `;
+        const prose = wrap.querySelector(".prose-msg");
+        prose.innerHTML = content
+          ? DOMPurify.sanitize(marked.parse(content))
+          : `<span class="text-zinc-500 italic">Thinking...</span>`;
+        renderCitationPills(wrap.querySelector(".sources-slot"), sources);
+        wrap.querySelector(".copy-btn").onclick = () => {
+          navigator.clipboard.writeText(prose.innerText);
+        };
+      }
+
+      container.appendChild(wrap);
+      lucide.createIcons();
+      scrollToBottom();
+      return wrap;
+    }
+
+    function renderCitationPills(slot, sources) {
+      if (!sources || !sources.length) return;
+      slot.innerHTML = sources.map((s) => `
+        <button ${s.url ? `data-external-url="${escapeHtml(s.url)}"` : ""}
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1c1d20] hover:bg-[#25262b] border border-white/[0.08] text-[11px] text-zinc-300 transition">
+          <i data-lucide="${s.url ? "external-link" : "file-text"}" class="w-3 h-3 text-indigo-400"></i>
+          <span class="max-w-[200px] truncate">${escapeHtml(s.title)}</span>
+        </button>
+      `).join("");
+      lucide.createIcons();
+    }
+
+    function scrollToBottom() {
+      const el = document.getElementById("chatScroll");
+      el.scrollTop = el.scrollHeight;
+    }
+
+    // ---------- File & YouTube Ingestion ----------
+    function toggleAttachMenu() {
+      document.getElementById("attachMenu").classList.toggle("hidden");
+    }
+
+    function triggerFileUpload() {
+      document.getElementById("attachMenu").classList.add("hidden");
+      document.getElementById("fileInput").click();
+    }
+
+    function toggleYtBar(show) {
+      document.getElementById("attachMenu").classList.add("hidden");
+      const bar = document.getElementById("ytBar");
+      bar.classList.toggle("hidden", !show);
+      if (show) document.getElementById("ytUrlInput").focus();
+    }
+
+    async function handleFiles(fileList) {
+      if (!fileList || !fileList.length || !backendReady || isBusy) return;
+      isBusy = true;
+
+      const statusBox = document.getElementById("ingestStatus");
+      statusBox.classList.remove("hidden");
+      document.getElementById("ingestStatusText").textContent = `Indexing ${fileList.length} file(s)...`;
+      document.getElementById("ingestPct").textContent = "";
+      document.getElementById("ingestBar").style.width = "60%";
+
+      try {
+        const form = new FormData();
+        for (const f of fileList) form.append("files", f);
+        const res = await fetch(`${API}/chats/${currentChatId}/upload`, { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Upload failed.");
+
+        document.getElementById("ingestBar").style.width = "100%";
+        document.getElementById("ingestStatusText").textContent =
+          `Indexed ${data.indexed.length} file(s) (${data.total_chunks} chunks)`;
+
+        const chat = await (await fetch(`${API}/chats/${currentChatId}`)).json();
+        renderSourcesBar(chat.sources || []);
+        await loadChatList();
+        setTimeout(() => statusBox.classList.add("hidden"), 2200);
+      } catch (err) {
+        document.getElementById("ingestStatusText").textContent = `Error: ${err.message}`;
+      } finally {
+        isBusy = false;
+        document.getElementById("fileInput").value = "";
+      }
+    }
+
+    async function submitYouTube() {
+      const url = document.getElementById("ytUrlInput").value.trim();
+      if (!url || !backendReady || isBusy) return;
+      toggleYtBar(false);
+      document.getElementById("ytUrlInput").value = "";
+
+      isBusy = true;
+      const statusBox = document.getElementById("ingestStatus");
+      statusBox.classList.remove("hidden");
+      document.getElementById("ingestBar").style.width = "5%";
+      document.getElementById("ingestStatusText").textContent = "Fetching YouTube transcripts...";
+      document.getElementById("ingestPct").textContent = "0%";
+
+      try {
+        const res = await fetch(`${API}/chats/${currentChatId}/youtube`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop();
+
+          for (const part of parts) {
+            if (!part.startsWith("data: ")) continue;
+            const evt = JSON.parse(part.slice(6));
+            if (evt.type === "log") {
+              document.getElementById("ingestStatusText").textContent = evt.message;
+            } else if (evt.type === "progress") {
+              const pct = Math.round(evt.value * 100);
+              document.getElementById("ingestBar").style.width = pct + "%";
+              document.getElementById("ingestPct").textContent = pct + "%";
+            } else if (evt.type === "done") {
+              document.getElementById("ingestBar").style.width = "100%";
+              document.getElementById("ingestStatusText").textContent =
+                `Indexed ${evt.videos} video(s) (${evt.total_chunks} chunks)`;
+              const chat = await (await fetch(`${API}/chats/${currentChatId}`)).json();
+              renderSourcesBar(chat.sources || []);
+              await loadChatList();
+              setTimeout(() => statusBox.classList.add("hidden"), 2500);
+            } else if (evt.type === "error") {
+              document.getElementById("ingestStatusText").textContent = `Error: ${evt.message}`;
+            }
+          }
+        }
+      } catch (err) {
+        document.getElementById("ingestStatusText").textContent = `Error: ${err.message}`;
+      } finally {
+        isBusy = false;
+      }
+    }
+
+    // ---------- Streaming Chat ----------
+    async function sendPrompt() {
+      if (!backendReady || isBusy) return;
+      const input = document.getElementById("promptInput");
+      const question = input.value.trim();
+      if (!question) return;
+
+      input.value = "";
+      input.style.height = "auto";
+      appendMessageNode("user", question);
+      const botNode = appendMessageNode("assistant", "");
+      const prose = botNode.querySelector(".prose-msg");
+      const sourcesSlot = botNode.querySelector(".sources-slot");
+
+      isBusy = true;
+      document.getElementById("sendBtn").disabled = true;
+
+      let rawText = "";
+      let renderScheduled = false;
+
+      const scheduleRender = () => {
+        if (renderScheduled) return;
+        renderScheduled = true;
+        requestAnimationFrame(() => {
+          prose.innerHTML = DOMPurify.sanitize(marked.parse(rawText));
+          scrollToBottom();
+          renderScheduled = false;
+        });
+      };
+
+      try {
+        const res = await fetch(`${API}/chats/${currentChatId}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+
+        if (!res.ok) {
+          const errData = await res.json();
+          prose.innerHTML = `<p class="text-amber-400">${escapeHtml(errData.detail || "Request failed.")}</p>`;
+          if ((errData.detail || "").toLowerCase().includes("api key")) openSettings();
+          return;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop();
+
+          for (const part of parts) {
+            if (!part.startsWith("data: ")) continue;
+            const evt = JSON.parse(part.slice(6));
+            if (evt.type === "sources") {
+              renderCitationPills(sourcesSlot, evt.sources);
+            } else if (evt.type === "token") {
+              rawText += evt.text;
+              scheduleRender();
+            } else if (evt.type === "error") {
+              prose.innerHTML = `<p class="text-red-400">Error: ${escapeHtml(evt.message)}</p>`;
+            }
+          }
+        }
+
+        if (rawText) prose.innerHTML = DOMPurify.sanitize(marked.parse(rawText));
+        await loadChatList();
+      } catch (err) {
+        prose.innerHTML = `<p class="text-red-400">Error: ${escapeHtml(err.message)}</p>`;
+      } finally {
+        isBusy = false;
+        document.getElementById("sendBtn").disabled = false;
+        input.focus();
+      }
+    }
+
+    // ---------- Events & Shortcuts ----------
+    document.getElementById("fileInput").addEventListener("change", (e) => handleFiles(e.target.files));
+
+    const promptInput = document.getElementById("promptInput");
+    promptInput.addEventListener("input", () => {
+      promptInput.style.height = "auto";
+      promptInput.style.height = Math.min(promptInput.scrollHeight, 160) + "px";
+    });
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendPrompt();
+      }
+    });
+
+    document.getElementById("ytUrlInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitYouTube();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.ctrlKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        createNewChat();
+      } else if (e.key === "Escape") {
+        closeSettings();
+        document.getElementById("attachMenu").classList.add("hidden");
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      const menu = document.getElementById("attachMenu");
+      const btn = document.getElementById("attachBtn");
+      if (!menu.contains(e.target) && !btn.contains(e.target)) {
+        menu.classList.add("hidden");
+      }
+    });
+
+    let dragCounter = 0;
+    const dropOverlay = document.getElementById("dropOverlay");
+    window.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      dragCounter++;
+      dropOverlay.classList.remove("hidden");
+    });
+    window.addEventListener("dragleave", () => {
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        dropOverlay.classList.add("hidden");
+      }
+    });
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropOverlay.classList.add("hidden");
+      if (e.dataTransfer.files?.length) handleFiles(e.dataTransfer.files);
+    });
+
+    initApp();
+  </script>
+</body>
+</html>

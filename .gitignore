@@ -1,0 +1,15 @@
+.venv/
+venv/
+.env
+node_modules/
+__pycache__/
+*.pyc
+data/
+practice/
+backend/practice/
+engine-dist/
+backend-dist/
+build/
+release/
+dist/
+*.spec

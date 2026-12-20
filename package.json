@@ -1,0 +1,35 @@
+{
+  "name": "talktocontent",
+  "version": "1.0.0",
+  "description": "Local-First Desktop RAG for Documents & YouTube Playlists",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.priyansh.talktocontent",
+    "productName": "talktocontent",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "engine-dist/talktocontent",
+        "to": "engine"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
